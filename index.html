@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05060f">
+<title>커서 피하기 · CURSOR DODGE</title>
+<style>
+  :root{
+    --bg:#05060f;
+    --grid:rgba(98,255,241,.05);
+    --cyan:#62fff1;
+    --magenta:#ff3ca6;
+    --red:#ff355e;
+    --gold:#ffd45e;
+    --text:#eaffff;
+    --muted:#7d94a3;
+    --panel:rgba(6,10,20,.82);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{
+    width:100%;height:100%;margin:0;overflow:hidden;
+    background:var(--bg);color:var(--text);
+    font-family:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+    cursor:none;user-select:none;-webkit-user-select:none;
+  }
+  #game{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;}
+  #ui{position:fixed;inset:0;pointer-events:none;}
+  .hidden{display:none!important;}
+
+  /* HUD */
+  #hud{position:absolute;inset:0;pointer-events:none;font-variant-numeric:tabular-nums;}
+  .hud-corner{position:absolute;top:max(14px,env(safe-area-inset-top));padding:0 4px;}
+  .hud-left{left:max(16px,env(safe-area-inset-left));}
+  .hud-right{right:max(16px,env(safe-area-inset-right));text-align:right;}
+  .hud-label{color:var(--muted);font-size:9px;letter-spacing:.24em;text-transform:uppercase;}
+  .hud-value{margin-top:3px;font-size:22px;font-weight:900;letter-spacing:.04em;}
+  #scoreValue{color:var(--cyan);text-shadow:0 0 18px rgba(98,255,241,.35);}
+  #bestValue{color:var(--muted);font-size:14px;font-weight:800;}
+  .hud-sub{margin-top:2px;color:var(--muted);font-size:10px;letter-spacing:.1em;}
+  #comboWrap{margin-top:10px;}
+  #comboValue.on{color:var(--magenta);text-shadow:0 0 14px rgba(255,60,166,.55);}
+
+  /* Screens */
+  .screen{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;pointer-events:auto;}
+  .screen::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 40%,rgba(17,55,67,.22),transparent 46%),rgba(2,4,10,.42);backdrop-filter:blur(2px);}
+  .card{position:relative;z-index:1;width:min(92vw,560px);text-align:center;}
+  .eyebrow{margin:0 0 14px;color:var(--cyan);font-size:11px;letter-spacing:.42em;text-transform:uppercase;opacity:.75;}
+  h1#title{
+    margin:0;font-size:clamp(38px,9vw,88px);font-weight:900;letter-spacing:-.05em;line-height:.9;
+    text-shadow:-2px 0 rgba(255,60,166,.45),2px 0 rgba(98,255,241,.42),0 0 30px rgba(98,255,241,.12);
+  }
+  .subtitle{margin:20px 0 0;color:var(--magenta);font-size:clamp(11px,1.8vw,15px);font-weight:800;letter-spacing:.32em;text-transform:uppercase;}
+  .desc{max-width:440px;margin:18px auto 28px;color:var(--muted);font-size:clamp(12px,1.7vw,14px);line-height:1.8;}
+  .btn{
+    position:relative;display:block;width:min(100%,320px);min-height:52px;margin:10px auto 0;
+    border:1px solid rgba(98,255,241,.28);border-radius:2px;background:rgba(10,35,41,.35);
+    color:var(--cyan);font:inherit;font-size:13px;font-weight:800;letter-spacing:.22em;text-transform:uppercase;
+    cursor:none;overflow:hidden;transition:border-color .15s,background .15s,transform .08s;pointer-events:auto;
+  }
+  .btn.primary{border-color:rgba(98,255,241,.75);background:rgba(24,91,92,.24);box-shadow:inset 0 0 22px rgba(98,255,241,.06);}
+  .btn:hover{border-color:var(--cyan);background:rgba(14,48,55,.6);}
+  .btn:active{transform:scale(.98);}
+  .stat-row{display:flex;justify-content:center;gap:1px;margin:22px 0 8px;background:rgba(121,145,158,.14);}
+  .stat{flex:1;min-height:74px;padding:12px 6px;background:rgba(3,7,14,.92);}
+  .stat span{display:block;color:var(--muted);font-size:8px;letter-spacing:.16em;text-transform:uppercase;}
+  .stat b{display:block;margin-top:9px;font-size:20px;color:var(--text);}
+  #newBest{display:inline-block;margin-bottom:12px;padding:5px 9px;border:1px solid rgba(255,212,94,.6);color:var(--gold);font-size:10px;letter-spacing:.22em;text-transform:uppercase;box-shadow:0 0 18px rgba(255,212,94,.12);}
+  .hint{margin-top:18px;color:var(--muted);font-size:10px;letter-spacing:.14em;}
+  #centerMsg{position:absolute;top:44%;left:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;}
+  #centerBig{font-size:clamp(48px,16vw,140px);font-weight:900;color:var(--cyan);text-shadow:0 0 40px rgba(98,255,241,.4);line-height:1;}
+</style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="ui">
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-corner hud-left">
+        <div class="hud-label">Time</div>
+        <div id="scoreValue" class="hud-value">0.00</div>
+        <div id="comboWrap" class="hud-sub">Best <span id="hudBest">0.00</span>s</div>
+      </div>
+      <div class="hud-corner hud-right">
+        <div class="hud-label">Enemies</div>
+        <div id="enemyValue" class="hud-value" style="color:var(--red)">0</div>
+        <div id="comboValue" class="hud-sub">×1.0</div>
+      </div>
+    </div>
+
+    <div id="centerMsg" class="hidden"><div id="centerBig"></div></div>
+
+    <!-- Start menu -->
+    <section id="menu" class="screen">
+      <div class="card">
+        <p class="eyebrow">Survival Protocol</p>
+        <h1 id="title">커서<br>피하기</h1>
+        <p class="subtitle">Don't let them touch you.</p>
+        <p class="desc">마우스로 커서를 움직여 몰려드는 적을 피하세요.<br>오래 버틸수록 점수가 오르고, 적은 점점 많아지고 빨라집니다.<br><b style="color:var(--gold)">골드 조각</b>을 먹으면 콤보 배수가 올라갑니다.</p>
+        <button id="startBtn" class="btn primary">시작 · Start</button>
+        <div class="stat-row">
+          <div class="stat"><span>Best Time</span><b id="menuBest">0.00</b></div>
+          <div class="stat"><span>Best Combo</span><b id="menuCombo">×1.0</b></div>
+        </div>
+        <p class="hint">마우스 이동 · 스페이스로 재시작</p>
+      </div>
+    </section>
+
+    <!-- Game over -->
+    <section id="over" class="screen hidden">
+      <div class="card">
+        <div id="newBest" class="hidden">New Best</div>
+        <p class="eyebrow">Timeline Terminated</p>
+        <h1 id="title" style="font-size:clamp(30px,7vw,60px)">잡혔습니다</h1>
+        <div class="stat-row">
+          <div class="stat"><span>Survived</span><b id="overTime">0.00</b></div>
+          <div class="stat"><span>Score</span><b id="overScore">0</b></div>
+          <div class="stat"><span>Max Combo</span><b id="overCombo">×1.0</b></div>
+        </div>
+        <button id="retryBtn" class="btn primary">다시하기 · Retry</button>
+        <button id="menuBtn" class="btn">메인 · Menu</button>
+        <p class="hint">스페이스 또는 클릭으로 재시작</p>
+      </div>
+    </section>
+  </div>
+
+<script>
+(() => {
+  "use strict";
+
+  const TAU = Math.PI * 2;
+  const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+  const rand = (a,b) => a + Math.random() * (b - a);
+  const dist = (ax,ay,bx,by) => Math.hypot(bx-ax, by-ay);
+
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+
+  const el = id => document.getElementById(id);
+  const hud = el("hud"), menu = el("menu"), over = el("over"), centerMsg = el("centerMsg"), centerBig = el("centerBig");
+
+  const STATE = { MENU:"menu", COUNTDOWN:"countdown", PLAYING:"playing", OVER:"over" };
+
+  // ---- persistent best ----
+  const KEY = "cursorDodge_best";
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {time:0, combo:1}; } catch(_) { return {time:0, combo:1}; } };
+  const save = b => { try { localStorage.setItem(KEY, JSON.stringify(b)); } catch(_){} };
+  let best = load();
+
+  // ---- viewport ----
+  let W = 0, H = 0, DPR = 1;
+  function resize(){
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * DPR; canvas.height = H * DPR;
+    canvas.style.width = W + "px"; canvas.style.height = H + "px";
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  // ---- pointer ----
+  const player = { x: W/2, y: H/2, px: W/2, py: H/2, r: 8 };
+  let pointerActive = false;
+  function setPointer(x, y){ player.x = clamp(x, 0, W); player.y = clamp(y, 0, H); pointerActive = true; }
+  canvas.addEventListener("mousemove", e => setPointer(e.clientX, e.clientY));
+  canvas.addEventListener("touchmove", e => { const t = e.touches[0]; if(t) setPointer(t.clientX, t.clientY); e.preventDefault(); }, {passive:false});
+  canvas.addEventListener("touchstart", e => { const t = e.touches[0]; if(t) setPointer(t.clientX, t.clientY); }, {passive:false});
+
+  // ---- game objects ----
+  let state = STATE.MENU;
+  let enemies = [];
+  let orbs = [];
+  let particles = [];
+  let elapsed = 0;      // survival seconds
+  let combo = 1;        // score multiplier
+  let comboTimer = 0;
+  let maxCombo = 1;
+  let spawnTimer = 0;
+  let orbTimer = 0;
+  let countdown = 0;
+  let shake = 0;
+  let flash = 0;
+  let last = 0;
+
+  function reset(){
+    enemies = []; orbs = []; particles = [];
+    elapsed = 0; combo = 1; comboTimer = 0; maxCombo = 1;
+    spawnTimer = 0; orbTimer = 1.4; shake = 0; flash = 0;
+    player.x = W/2; player.y = H/2; player.px = player.x; player.py = player.y;
+    // seed a few enemies away from center
+    for(let i=0;i<3;i++) spawnEnemy(true);
+  }
+
+  function edgePoint(){
+    const side = Math.floor(rand(0,4));
+    if(side===0) return {x:rand(0,W), y:-30};
+    if(side===1) return {x:W+30, y:rand(0,H)};
+    if(side===2) return {x:rand(0,W), y:H+30};
+    return {x:-30, y:rand(0,H)};
+  }
+
+  function spawnEnemy(initial){
+    // difficulty scales with time
+    const t = elapsed;
+    const speed = rand(70, 120) + t * 3.2;
+    const r = rand(9, 16);
+    let x, y;
+    if(initial){
+      // place somewhere but not on the player
+      do { x = rand(60, W-60); y = rand(60, H-60); } while(dist(x,y,player.x,player.y) < 220);
+    } else {
+      const p = edgePoint(); x = p.x; y = p.y;
+    }
+    // homing factor grows slightly over time (they curve toward you)
+    const homing = clamp(0.15 + t * 0.006, 0.15, 0.7);
+    const ang = Math.atan2(player.y - y, player.x - x) + rand(-0.6, 0.6);
+    enemies.push({
+      x, y, r,
+      vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed,
+      speed, homing,
+      hue: rand(-16, 16),
+      born: 0, // grace fade-in
+    });
+  }
+
+  function spawnOrb(){
+    const margin = 70;
+    orbs.push({
+      x: rand(margin, W-margin), y: rand(margin, H-margin),
+      r: 9, pulse: rand(0, TAU), life: 8
+    });
+  }
+
+  function burst(x, y, color, n, spd){
+    for(let i=0;i<n;i++){
+      const a = Math.random()*TAU, s = spd*(0.3+Math.random());
+      particles.push({ x, y, vx:Math.cos(a)*s, vy:Math.sin(a)*s, life:0.5+Math.random()*0.5, max:1, color, size:1+Math.random()*2.4 });
+    }
+  }
+
+  // ---- UI helpers ----
+  function showCenter(text){ centerBig.textContent = text; centerMsg.classList.remove("hidden"); }
+  function hideCenter(){ centerMsg.classList.add("hidden"); }
+
+  function startCountdown(){
+    reset();
+    state = STATE.COUNTDOWN;
+    countdown = 3;
+    menu.classList.add("hidden");
+    over.classList.add("hidden");
+    hud.classList.remove("hidden");
+    showCenter("3");
+  }
+
+  function beginPlay(){
+    state = STATE.PLAYING;
+    hideCenter();
+  }
+
+  function gameOver(){
+    state = STATE.OVER;
+    shake = 26; flash = 1;
+    burst(player.x, player.y, "#ff355e", 46, 340);
+    const isBestTime = elapsed > best.time;
+    const isBestCombo = maxCombo > best.combo;
+    if(isBestTime) best.time = elapsed;
+    if(isBestCombo) best.combo = maxCombo;
+    if(isBestTime || isBestCombo) save(best);
+    el("overTime").textContent = elapsed.toFixed(2);
+    el("overScore").textContent = Math.floor(elapsed * 100 * maxCombo).toLocaleString();
+    el("overCombo").textContent = "×" + maxCombo.toFixed(1);
+    el("newBest").classList.toggle("hidden", !(isBestTime || isBestCombo));
+    setTimeout(() => { hud.classList.add("hidden"); over.classList.remove("hidden"); syncMenuStats(); }, 650);
+  }
+
+  function toMenu(){
+    state = STATE.MENU;
+    over.classList.add("hidden");
+    hud.classList.add("hidden");
+    menu.classList.remove("hidden");
+    hideCenter();
+    syncMenuStats();
+  }
+
+  function syncMenuStats(){
+    el("menuBest").textContent = best.time.toFixed(2);
+    el("menuCombo").textContent = "×" + best.combo.toFixed(1);
+    el("hudBest").textContent = best.time.toFixed(2);
+  }
+
+  // ---- input for restart ----
+  el("startBtn").addEventListener("click", startCountdown);
+  el("retryBtn").addEventListener("click", startCountdown);
+  el("menuBtn").addEventListener("click", toMenu);
+  window.addEventListener("keydown", e => {
+    if(e.code === "Space"){
+      e.preventDefault();
+      if(state === STATE.MENU || state === STATE.OVER) startCountdown();
+    }
+  });
+  over.addEventListener("click", e => { if(e.target === over) startCountdown(); });
+
+  // ---- update ----
+  function update(dt){
+    // player velocity for trail
+    player.px = lerpKeep(player.px, player.x);
+    player.py = lerpKeep(player.py, player.y);
+
+    if(state === STATE.COUNTDOWN){
+      countdown -= dt;
+      const n = Math.ceil(countdown);
+      showCenter(n > 0 ? String(n) : "GO");
+      // keep enemies drifting during countdown but harmless
+      for(const en of enemies) driftEnemy(en, dt, false);
+      if(countdown <= -0.4){ beginPlay(); }
+      updateParticles(dt);
+      return;
+    }
+
+    if(state !== STATE.PLAYING){ updateParticles(dt); if(shake>0) shake=Math.max(0,shake-dt*40); if(flash>0) flash=Math.max(0,flash-dt*2); return; }
+
+    elapsed += dt;
+
+    // combo decay
+    if(combo > 1){
+      comboTimer -= dt;
+      if(comboTimer <= 0){ combo = Math.max(1, combo - dt*0.6); }
+    }
+
+    // spawn enemies over time
+    spawnTimer -= dt;
+    const spawnEvery = clamp(1.5 - elapsed*0.02, 0.42, 1.5);
+    if(spawnTimer <= 0){ spawnEnemy(false); spawnTimer = spawnEvery; }
+
+    // spawn orbs
+    orbTimer -= dt;
+    if(orbTimer <= 0 && orbs.length < 3){ spawnOrb(); orbTimer = rand(3.5, 6); }
+
+    // enemies
+    for(const en of enemies){ driftEnemy(en, dt, true); }
+
+    // collisions with player
+    const pr = player.r;
+    for(const en of enemies){
+      if(en.born < 0.5) continue; // fade-in grace
+      const hitR = en.r + pr;
+      if(dist(en.x, en.y, player.x, player.y) < hitR){
+        gameOver();
+        return;
+      }
+      // near miss reward
+      const d = dist(en.x, en.y, player.x, player.y);
+      if(d < hitR + 16 && !en.grazed){
+        en.grazed = true;
+        addCombo(0.1);
+        burst((en.x+player.x)/2,(en.y+player.y)/2, "#62fff1", 4, 120);
+      } else if(d > hitR + 40){ en.grazed = false; }
+    }
+
+    // orbs
+    orbs = orbs.filter(o => {
+      o.life -= dt; o.pulse += dt*4;
+      if(o.life <= 0) return false;
+      if(dist(o.x, o.y, player.x, player.y) < o.r + pr + 4){
+        addCombo(0.3);
+        elapsed += 0.5; // small time bonus
+        burst(o.x, o.y, "#ffd45e", 22, 240);
+        flash = Math.min(1, flash + 0.35);
+        return false;
+      }
+      return true;
+    });
+
+    updateParticles(dt);
+    if(shake > 0) shake = Math.max(0, shake - dt*40);
+    if(flash > 0) flash = Math.max(0, flash - dt*2.2);
+    if(maxCombo < combo) maxCombo = combo;
+  }
+
+  function addCombo(amount){
+    combo = Math.min(9.9, combo + amount);
+    comboTimer = 2.4;
+    if(combo > maxCombo) maxCombo = combo;
+  }
+
+  function lerpKeep(a, b){ return a + (b - a) * 0.5; }
+
+  function driftEnemy(en, dt, homingOn){
+    en.born = Math.min(1, en.born + dt);
+    if(homingOn){
+      // curve toward player
+      const ang = Math.atan2(player.y - en.y, player.x - en.x);
+      const cur = Math.atan2(en.vy, en.vx);
+      let diff = ((ang - cur + Math.PI) % TAU) - Math.PI;
+      const turn = en.homing * dt * 3.4;
+      const na = cur + clamp(diff, -turn, turn);
+      const sp = en.speed;
+      en.vx = Math.cos(na) * sp;
+      en.vy = Math.sin(na) * sp;
+    }
+    en.x += en.vx * dt;
+    en.y += en.vy * dt;
+    // bounce off walls
+    const m = en.r;
+    if(en.x < m){ en.x = m; en.vx = Math.abs(en.vx); }
+    if(en.x > W-m){ en.x = W-m; en.vx = -Math.abs(en.vx); }
+    if(en.y < m){ en.y = m; en.vy = Math.abs(en.vy); }
+    if(en.y > H-m){ en.y = H-m; en.vy = -Math.abs(en.vy); }
+  }
+
+  function updateParticles(dt){
+    for(let i=particles.length-1;i>=0;i--){
+      const p = particles[i];
+      p.life -= dt;
+      if(p.life <= 0){ particles.splice(i,1); continue; }
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      p.vx *= 0.94; p.vy *= 0.94;
+    }
+  }
+
+  // ---- render ----
+  let bgOffset = 0;
+  function render(){
+    ctx.save();
+    // shake
+    if(shake > 0.2){
+      ctx.translate(rand(-shake,shake)*0.4, rand(-shake,shake)*0.4);
+    }
+
+    // background
+    ctx.fillStyle = "#05060f";
+    ctx.fillRect(-40,-40,W+80,H+80);
+    drawGrid();
+
+    // orbs
+    for(const o of orbs){
+      const glow = 0.5 + 0.5*Math.sin(o.pulse);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const g = ctx.createRadialGradient(o.x,o.y,0,o.x,o.y,o.r*3);
+      g.addColorStop(0, `rgba(255,212,94,${0.5+glow*0.4})`);
+      g.addColorStop(1, "rgba(255,212,94,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(o.x,o.y,o.r*3,0,TAU); ctx.fill();
+      ctx.fillStyle = "#ffe9a8";
+      ctx.beginPath(); ctx.arc(o.x,o.y,o.r*(0.7+glow*0.2),0,TAU); ctx.fill();
+      ctx.restore();
+    }
+
+    // particles
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for(const p of particles){
+      ctx.globalAlpha = clamp(p.life/p.max,0,1)*0.85;
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x,p.y,p.size,0,TAU); ctx.fill();
+    }
+    ctx.restore();
+
+    // enemies
+    for(const en of enemies){
+      const fade = en.born < 0.5 ? en.born*2 : 1;
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.globalCompositeOperation = "lighter";
+      const g = ctx.createRadialGradient(en.x,en.y,0,en.x,en.y,en.r*2.4);
+      g.addColorStop(0, "rgba(255,53,94,.55)");
+      g.addColorStop(1, "rgba(255,53,94,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(en.x,en.y,en.r*2.4,0,TAU); ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = en.born < 0.5 ? "rgba(255,120,150,.9)" : "#ff5e7e";
+      ctx.strokeStyle = "rgba(255,255,255,.6)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(en.x,en.y,en.r,0,TAU); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+
+    // player cursor
+    if(state !== STATE.OVER){
+      drawPlayer();
+    }
+
+    ctx.restore();
+
+    // flash overlay
+    if(flash > 0.01){
+      ctx.save();
+      ctx.globalAlpha = flash*0.4;
+      ctx.fillStyle = state===STATE.OVER || (particles.length && false) ? "#ff355e" : "#ffffff";
+      // red flash on death, gold-ish on pickup handled by white here
+      ctx.fillRect(0,0,W,H);
+      ctx.restore();
+    }
+
+    // HUD text
+    if(state === STATE.PLAYING || state === STATE.COUNTDOWN){
+      el("scoreValue").textContent = elapsed.toFixed(2);
+      el("enemyValue").textContent = enemies.length;
+      const cv = el("comboValue");
+      cv.textContent = "×" + combo.toFixed(1);
+      cv.classList.toggle("on", combo > 1.05);
+    }
+  }
+
+  function drawGrid(){
+    bgOffset = (bgOffset + 0.15) % 40;
+    ctx.save();
+    ctx.strokeStyle = "rgba(98,255,241,.05)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for(let x = -40 + bgOffset; x < W+40; x += 40){ ctx.moveTo(x,0); ctx.lineTo(x,H); }
+    for(let y = -40 + bgOffset; y < H+40; y += 40){ ctx.moveTo(0,y); ctx.lineTo(W,y); }
+    ctx.stroke();
+    // vignette
+    const vg = ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*0.3,W/2,H/2,Math.max(W,H)*0.75);
+    vg.addColorStop(0,"rgba(0,0,0,0)");
+    vg.addColorStop(1,"rgba(0,0,0,.55)");
+    ctx.fillStyle = vg; ctx.fillRect(0,0,W,H);
+    ctx.restore();
+  }
+
+  function drawPlayer(){
+    const x = player.x, y = player.y;
+    // danger ring: nearest enemy distance
+    let nearest = Infinity;
+    for(const en of enemies){ const d = dist(en.x,en.y,x,y) - en.r; if(d < nearest) nearest = d; }
+    const danger = clamp(1 - nearest/140, 0, 1);
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const g = ctx.createRadialGradient(x,y,0,x,y,26);
+    g.addColorStop(0, `rgba(98,255,241,${0.5+danger*0.4})`);
+    g.addColorStop(1, "rgba(98,255,241,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x,y,26,0,TAU); ctx.fill();
+    ctx.restore();
+
+    // proximity warning ring
+    if(danger > 0.15){
+      ctx.save();
+      ctx.strokeStyle = `rgba(255,${Math.floor(200-danger*160)},120,${danger*0.8})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x,y,player.r+8+danger*6,0,TAU); ctx.stroke();
+      ctx.restore();
+    }
+
+    // core cursor (triangle pointer shape)
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.fillStyle = "#eaffff";
+    ctx.shadowColor = "#62fff1";
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.arc(0,0,player.r,0,TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // ---- loop ----
+  function frame(now){
+    if(!last) last = now;
+    let dt = (now - last) / 1000;
+    last = now;
+    dt = Math.min(dt, 0.05); // clamp for tab-switching
+    update(dt);
+    render();
+    requestAnimationFrame(frame);
+  }
+
+  syncMenuStats();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
